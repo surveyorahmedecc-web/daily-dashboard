@@ -318,7 +318,7 @@ const uid = () => now().toString(36) + Math.random().toString(36).slice(2, 8);
 // tasks with day:null are the undated list ("قائمتي"); ticking one gives it today's date.
 // subs: one Web Push subscription per device. prefs: digest time + time zone (whole object, newest wins).
 const blank = () => ({ v: 2, tasks: {}, recurring: {}, goals: {}, subs: {}, prefs: { u: 0 } });
-const VAPID_PUB = "BMRfXs-VXP5oKLCt4sad5YrEfcWqBf0_he1S37bZXJIce1FTCLeon-bWFdYRca1xtA2WTpCyNBWvvPWfYPRn7b4";
+const VAPID_PUB = "BAw8raNtlJIxH0p0-BpADuli5b_o7Dnt4-1G9TX8ofEz-t1MsrkB0Xs79H5FUNcLnXhbDGevugIy27MIgqH6FjA";
 const DEVICE = localStorage.getItem("mahami.device") || (() => { const d = "dev" + Math.random().toString(36).slice(2, 10); localStorage.setItem("mahami.device", d); return d; })();
 
 function migrate(o) {
