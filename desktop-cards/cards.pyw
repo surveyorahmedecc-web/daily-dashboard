@@ -415,11 +415,59 @@ class App:
         finally:
             self._front(False)
 
+    def ask_token(self):
+        """Token dialog with a Paste button: Tk's Ctrl+V does nothing under an Arabic keyboard layout."""
+        res = {"v": None}
+        d = tk.Toplevel(self.root)
+        d.title("أوراق مهامي")
+        d.attributes("-topmost", True)
+        d.resizable(False, False)
+        tk.Label(d, text="انسخ توكن المزامنة (github_pat_…) واضغط «لصق»\n"
+                         "هيتحفظ متشفّر لحساب الويندوز بتاعك بس.", justify="right", padx=16, pady=10).pack()
+        var = tk.StringVar()
+        ent = tk.Entry(d, textvariable=var, show="•", width=42)
+        ent.pack(padx=16)
+        status = tk.Label(d, text="", fg="#0f766e")
+        status.pack()
+
+        def paste(*_):
+            try:
+                var.set(self.root.clipboard_get().strip())
+                ok = var.get().startswith(("github_pat_", "ghp_"))
+                status.config(text="✓ اتلصق" if ok else "⚠ اللي في الحافظة مش توكن", fg="#0f766e" if ok else "#b42318")
+            except tk.TclError:
+                status.config(text="⚠ الحافظة فاضية", fg="#b42318")
+            return "break"
+
+        def done(v):
+            res["v"] = v
+            d.destroy()
+        ent.bind("<Control-KeyPress>", lambda e: paste() if e.keycode == 86 else None)   # V key, any layout
+        ent.bind("<Shift-Insert>", paste)
+        ent.bind("<Return>", lambda e: done(var.get()))
+        row = tk.Frame(d, pady=10)
+        row.pack()
+        tk.Button(row, text="📋 لصق", width=10, command=paste).pack(side="right", padx=4)
+        tk.Button(row, text="حفظ", width=10, command=lambda: done(var.get())).pack(side="right", padx=4)
+        tk.Button(row, text="إلغاء", width=10, command=lambda: done(None)).pack(side="right", padx=4)
+        d.protocol("WM_DELETE_WINDOW", lambda: done(None))
+        d.update_idletasks()
+        sw, sh = d.winfo_screenwidth(), d.winfo_screenheight()
+        d.geometry(f"+{(sw - d.winfo_width()) // 2}+{(sh - d.winfo_height()) // 3}")
+        d.lift()
+        d.focus_force()
+        ent.focus_set()
+        try:
+            if self.root.clipboard_get().strip().startswith(("github_pat_", "ghp_")):
+                paste()                              # token already copied: fill it in
+        except tk.TclError:
+            pass
+        self.root.wait_window(d)
+        return res["v"]
+
     def _setup(self):
         p = self.root
-        messagebox.showinfo("أوراق مهامي", "الصق نفس التوكن اللي ربطت بيه المزامنة في اللوحة "
-                            "(Fine-grained token على المستودع mahami-data).\nهيتحفظ متشفّر لحساب الويندوز بتاعك بس.", parent=p)
-        token = simpledialog.askstring("أوراق مهامي", "التوكن (github_pat_…):", show="•", parent=p)
+        token = self.ask_token()
         if not token:
             return False
         token = token.strip()
