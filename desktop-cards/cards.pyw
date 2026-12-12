@@ -396,10 +396,30 @@ class App:
         self.root.after(200, self.refresh)
 
     # ---- setup
+    def _front(self, on):
+        """The root window is hidden, so dialogs would open behind other apps: hold a tiny topmost parent."""
+        if on:
+            self.root.deiconify()
+            self.root.geometry("1x1+0+0")
+            self.root.attributes("-topmost", True)
+            self.root.lift()
+            self.root.focus_force()
+        else:
+            self.root.attributes("-topmost", False)
+            self.root.withdraw()
+
     def setup(self):
+        self._front(True)
+        try:
+            return self._setup()
+        finally:
+            self._front(False)
+
+    def _setup(self):
+        p = self.root
         messagebox.showinfo("أوراق مهامي", "الصق نفس التوكن اللي ربطت بيه المزامنة في اللوحة "
-                            "(Fine-grained token على المستودع mahami-data).\nهيتحفظ متشفّر لحساب الويندوز بتاعك بس.")
-        token = simpledialog.askstring("أوراق مهامي", "التوكن (github_pat_…):", show="•")
+                            "(Fine-grained token على المستودع mahami-data).\nهيتحفظ متشفّر لحساب الويندوز بتاعك بس.", parent=p)
+        token = simpledialog.askstring("أوراق مهامي", "التوكن (github_pat_…):", show="•", parent=p)
         if not token:
             return False
         token = token.strip()
@@ -409,7 +429,7 @@ class App:
             with urllib.request.urlopen(req, timeout=20) as r:
                 cfg["owner"] = json.loads(r.read())["login"]
         except Exception:
-            messagebox.showerror("أوراق مهامي", "التوكن غير صالح أو مفيش إنترنت.")
+            messagebox.showerror("أوراق مهامي", "التوكن غير صالح أو مفيش إنترنت.", parent=p)
             return False
         self.cfg = cfg
         save_cfg(cfg)
