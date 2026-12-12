@@ -28,6 +28,28 @@ SUBJECT = os.environ.get("VAPID_SUBJECT", f"https://{OWNER.lower()}.github.io")
 LOCAL = os.environ.get("LOCAL_DATA")      # testing: read data from a file, send nothing
 NOW_ISO = os.environ.get("NOW_ISO")       # testing: pretend it is this time
 LOOKBACK = dt.timedelta(minutes=45)       # GitHub's scheduler can run late; catch up to 45 min
+OWN_TOKEN_EXP = None                      # expiry of DATA_TOKEN, from GitHub's response header
+WARN_DAYS = (14, 7, 3, 1, 0)              # warn this many days before a token runs out
+
+
+def token_warnings(data, now):
+    """(tag, title, body) once on each warning day, for the sync token and the reminders token."""
+    out = []
+    tokens = [("sync", "توكن المزامنة (mahami-sync)", (data.get("prefs") or {}).get("tokenExp")),
+              ("rem", "توكن التذكيرات (mahami-reminders)", OWN_TOKEN_EXP)]
+    for key, name, exp in tokens:
+        if not exp:
+            continue
+        try:
+            end = dt.datetime.strptime(exp.replace(" UTC", ""), "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc)
+        except ValueError:
+            continue
+        days = (end.astimezone(now.tzinfo).date() - now.date()).days
+        if days in WARN_DAYS and now.hour >= 10:       # in the morning, not at midnight
+            when = "النهارده" if days == 0 else "بكرة" if days == 1 else f"بعد {days} يوم"
+            out.append((f"k:{key}:{now.date()}", f"🔑 {name} هيخلص {when}",
+                        "اعمل توكن جديد بنفس الإعدادات من github.com/settings/personal-access-tokens وحطه مكان القديم"))
+    return out
 
 
 def gh(path, method="GET", body=None):
@@ -38,6 +60,8 @@ def gh(path, method="GET", body=None):
                  "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "mahami-reminders"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
+            global OWN_TOKEN_EXP
+            OWN_TOKEN_EXP = r.headers.get("github-authentication-token-expiration") or OWN_TOKEN_EXP
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         return e.code, {}
@@ -131,7 +155,7 @@ def main():
     dead = set(state.get("dead") or [])
     changed = len(sent_log) != len(state.get("sent") or {})
 
-    events = [e for e in due_events(data, now - LOOKBACK, now, tz) if e[0] not in sent_log]
+    events = [e for e in due_events(data, now - LOOKBACK, now, tz) + token_warnings(data, now) if e[0] not in sent_log]
     subs = [s for s in live(data.get("subs")) if s.get("sub", {}).get("endpoint")]
     sent = failed = 0
 

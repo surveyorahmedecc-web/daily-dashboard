@@ -174,9 +174,18 @@ class Store:
                                               "User-Agent": "mahami-cards"})
         try:
             with urllib.request.urlopen(req, timeout=20) as r:
+                # fine-grained tokens: GitHub says when this one expires, e.g. "2027-12-12 13:00:00 UTC"
+                self.token_exp = r.headers.get("github-authentication-token-expiration") or getattr(self, "token_exp", None)
                 return r.status, json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             return e.code, {}
+
+    def note_token_exp(self):
+        """Keep the sync token's expiry in the shared data, so the reminders can warn before it runs out."""
+        exp = getattr(self, "token_exp", None)
+        prefs = self.data.get("prefs") or {"u": 0}
+        if exp and prefs.get("tokenExp") != exp:
+            self.data["prefs"] = {**prefs, "tokenExp": exp, "u": now_ms()}
 
     def _path(self):
         return f"/repos/{self.cfg['owner']}/{self.cfg['repo']}/contents/{FILE}"
@@ -196,6 +205,8 @@ class Store:
                     return False
                 merged = merge(self.data, remote) if remote else self.data
                 self.data = merged
+                self.note_token_exp()
+                merged = self.data
                 if remote and canon(merged) == canon(remote):
                     break
                 body = {"message": "sync (desktop cards)",
@@ -655,6 +666,10 @@ class App:
         m = tk.Menu(self.root, tearoff=0)
         if self.store.error:
             m.add_command(label="⚠ " + self.store.error, state="disabled")
+            m.add_separator()
+        exp = getattr(self.store, "token_exp", None)
+        if exp:
+            m.add_command(label="🔑 التوكن بيخلص يوم " + exp[:10], state="disabled")
             m.add_separator()
         m.add_command(label="تحديث الآن", command=self.refresh)
         m.add_command(label="لمّ الأوراق" if self.spread else "فرد الأوراق", command=self.toggle)
