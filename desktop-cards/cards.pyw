@@ -32,6 +32,7 @@ CFG_PATH = os.path.join(APP_DIR, "config.json")
 API = "https://api.github.com"
 FILE = "mahami-data.json"
 POLL_MS = 30_000
+GATHER_MS = 45_000          # spread cards gather back after 45 s without a click
 KEY_COLOR = "#ff00fe"          # transparent around the rounded corners
 FONTS = "C:/Windows/Fonts/"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -280,7 +281,7 @@ def draw_card(title, pr, kind, s):
 
 
 def draw_back(s, count, err):
-    W, H, R = int(110 * s), int(154 * s), int(10 * s)
+    W, H, R = int(150 * s), int(210 * s), int(12 * s)
     img = Image.new("RGB", (W, H), KEY_COLOR)
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([0, 0, W - 1, H - 1], R, fill=(15, 118, 110), outline=(10, 80, 75), width=max(1, int(s)))
@@ -289,9 +290,9 @@ def draw_back(s, count, err):
     for i in range(-H, W + H, int(12 * s)):   # lattice
         d.line([(i, m), (i + H, H - m)], fill=(25, 135, 126), width=1)
         d.line([(i, H - m), (i + H, m)], fill=(25, 135, 126), width=1)
-    d.rounded_rectangle([int(22 * s), int(46 * s), W - int(22 * s), int(108 * s)], int(8 * s), fill=(252, 251, 247))
-    d.text((W // 2, int(66 * s)), str(count), font=font("segoeuib.ttf", int(24 * s)), fill=(15, 118, 110), anchor="mm")
-    d.text((W // 2, int(92 * s)), ar("⚠ خطأ" if err else "مهمة"), font=font("segoeui.ttf", int(11 * s)),
+    d.rounded_rectangle([int(30 * s), int(62 * s), W - int(30 * s), int(148 * s)], int(10 * s), fill=(252, 251, 247))
+    d.text((W // 2, int(92 * s)), str(count), font=font("segoeuib.ttf", int(32 * s)), fill=(15, 118, 110), anchor="mm")
+    d.text((W // 2, int(128 * s)), ar("⚠ خطأ" if err else "مهمة"), font=font("segoeui.ttf", int(13 * s)),
            fill=(180, 35, 24) if err else (90, 90, 90), anchor="mm")
     return img
 
@@ -314,6 +315,7 @@ class Card:
         lbl.bind("<B1-Motion>", self._drag)
         lbl.bind("<ButtonRelease-1>", self._up)
         self.label = lbl
+        self._anim = None
         w.update_idletasks()
         self.to_bottom()
         self._fade_in(0)
@@ -321,10 +323,38 @@ class Card:
     def to_bottom(self):
         """Sit under every open window, on the desktop, without taking focus."""
         try:
+            self.win.attributes("-topmost", False)
             hwnd = int(self.win.frame(), 16)
             ctypes.windll.user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # HWND_BOTTOM; NOSIZE|NOMOVE|NOACTIVATE
         except (tk.TclError, ValueError, OSError):
             pass
+
+    def to_top(self):
+        try:
+            self.win.attributes("-topmost", True)
+            self.win.lift()
+        except tk.TclError:
+            pass
+
+    def move_to(self, x, y, frames=12, delay=0):
+        """Glide to (x, y) with ease-out."""
+        if self._anim:
+            self.win.after_cancel(self._anim)
+        try:
+            x0, y0 = self.win.winfo_x(), self.win.winfo_y()
+        except tk.TclError:
+            return
+        if (x0, y0) == (x, y):
+            return
+
+        def step(i):
+            t = 1 - (1 - i / frames) ** 3
+            try:
+                self.win.geometry(f"+{int(x0 + (x - x0) * t)}+{int(y0 + (y - y0) * t)}")
+            except tk.TclError:
+                return
+            self._anim = self.win.after(16, step, i + 1) if i < frames else None
+        self._anim = self.win.after(delay, step, 1)
 
     def _fade_in(self, i):
         if i <= 10:
@@ -336,7 +366,7 @@ class Card:
         self.win.lift()
 
     def _drag(self, e):
-        if not self._press:
+        if not self._press or not self.on_move:     # task cards are not dragged, only the deck
             return
         x0, y0, wx, wy, moved = self._press
         dx, dy = e.x_root - x0, e.y_root - y0
@@ -392,6 +422,7 @@ class App:
         self.cards = {}
         self.deck = None
         self.busy = False
+        self.spread = False
         self.render()
         self.root.after(200, self.refresh)
 
@@ -487,14 +518,54 @@ class App:
     def screen(self):
         return self.root.winfo_screenwidth(), self.root.winfo_screenheight()
 
-    def slot(self, i):
-        """Default spot for the i-th card: rows from the top-right corner, right to left."""
+    def slot(self, i, n):
+        """Spot of the i-th of n spread cards: rows centred on the screen, right to left."""
         sw, sh = self.screen()
         s = self.scale
-        cw, ch, gap = int(150 * s), int(210 * s), int(14 * s)
-        per_row = max(1, (sw - int(260 * s)) // (cw + gap))
+        cw, ch, gap = int(150 * s), int(210 * s), int(16 * s)
+        per_row = max(1, min(n, (sw - int(80 * s)) // (cw + gap)))
+        rows = -(-n // per_row)
         r, c = divmod(i, per_row)
-        return sw - int(40 * s) - (c + 1) * cw - c * gap, int(30 * s) + r * (ch + gap)
+        in_row = min(per_row, n - r * per_row)
+        row_w = in_row * cw + (in_row - 1) * gap
+        top = max(int(20 * s), (sh - int(60 * s) - rows * ch - (rows - 1) * gap) // 2)
+        return (sw + row_w) // 2 - (c + 1) * cw - c * gap, top + r * (ch + gap)
+
+    def deck_pos(self):
+        sw, sh = self.screen()
+        s = self.scale
+        return tuple(self.cfg.get("deck") or (sw - int(150 * s) - int(30 * s), sh - int(210 * s) - int(70 * s)))
+
+    def pile_pos(self, i):
+        """Stacked under the deck, each card peeking out a little more up-left."""
+        dx, dy = self.deck_pos()
+        off = (min(i, 5) + 1) * int(4 * self.scale)
+        return dx - off, dy - off
+
+    def order(self):
+        return [k for k, *_ in open_cards(self.store.data) if k in self.cards]
+
+    def layout(self):
+        keys = self.order()
+        if self.spread and keys:
+            for i, k in enumerate(keys):
+                c = self.cards[k]
+                c.to_top()
+                c.move_to(*self.slot(i, len(keys)), delay=i * 35)
+            self.deck.to_top()
+        else:
+            self.spread = False
+            for i, k in enumerate(keys):
+                self.cards[k].move_to(*self.pile_pos(i), delay=(len(keys) - i) * 25)
+            self.root.after(len(keys) * 25 + 260, self.restack)
+
+    def restack(self):
+        """Back on the desktop: deck on top, then the cards under it."""
+        if self.spread:
+            return
+        self.deck.to_bottom()
+        for k in self.order():
+            self.cards[k].to_bottom()
 
     # ---- render
     def render(self):
@@ -503,41 +574,62 @@ class App:
         for k in list(self.cards):
             if k not in keys:
                 self.cards.pop(k).fly_away()       # done on another device
-        pos = self.cfg.setdefault("pos", {})
-        for i, (k, title, pr, kind) in enumerate(want):
-            if k in self.cards:
-                continue
-            x, y = pos.get(k) or self.slot(i)
-            self.cards[k] = Card(self, k, draw_card(title, pr, kind, self.scale), x, y, self.complete, self.moved)
         self.draw_deck(len(want))
+        dx, dy = self.deck_pos()
+        for k, title, pr, kind in want:
+            if k not in self.cards:
+                self.cards[k] = Card(self, k, draw_card(title, pr, kind, self.scale), dx, dy, self.card_click, None)
+        self.layout()
 
     def draw_deck(self, n):
-        sw, sh = self.screen()
         img = draw_back(self.scale, n, bool(self.store.error))
-        x, y = self.cfg.get("deck") or (sw - img.width - int(24 * self.scale), sh - img.height - int(70 * self.scale))
         if self.deck:
             self.deck.photo = ImageTk.PhotoImage(img)
             self.deck.label.configure(image=self.deck.photo)
             return
-        self.deck = Card(self, "__deck", img, x, y, lambda c: self.show_all(), self.moved_deck)
+        self.deck = Card(self, "__deck", img, *self.deck_pos(), lambda c: self.toggle(), self.moved_deck)
         self.deck.label.bind("<Button-3>", self.menu)
 
     # ---- actions
-    def complete(self, card):
+    def toggle(self):
+        self.spread = not self.spread and bool(self.cards)
+        self.layout()
+        self.touch()
+        if self.spread:
+            self.refresh()
+
+    def touch(self):
+        """Spread cards gather back by themselves after a while without clicks."""
+        if getattr(self, "_gather", None):
+            self.root.after_cancel(self._gather)
+            self._gather = None
+        if self.spread:
+            self._gather = self.root.after(GATHER_MS, self.gather)
+
+    def gather(self):
+        self._gather = None
+        if self.spread:
+            self.spread = False
+            self.layout()
+
+    def card_click(self, card):
+        if not self.spread:          # a click on the pile spreads it
+            self.toggle()
+            return
         mark_done(self.store.data, card.key)
         self.cards.pop(card.key, None)
-        self.cfg.get("pos", {}).pop(card.key, None)
         card.fly_away()
         self.draw_deck(len(open_cards(self.store.data)))
+        if not self.cards:
+            self.gather()
+        else:
+            self.touch()
         self.refresh()
-
-    def moved(self, key, x, y):
-        self.cfg.setdefault("pos", {})[key] = [x, y]
-        save_cfg(self.cfg)
 
     def moved_deck(self, key, x, y):
         self.cfg["deck"] = [x, y]
         save_cfg(self.cfg)
+        self.layout()
 
     def refresh(self):
         if self.busy:
@@ -552,28 +644,12 @@ class App:
 
     def after_sync(self):
         self.busy = False
-        keys = {k for k, *_ in open_cards(self.store.data)}
-        self.cfg["pos"] = {k: v for k, v in self.cfg.get("pos", {}).items() if k in keys}
+        self.cfg.pop("pos", None)
         save_cfg(self.cfg)
         self.render()
         if hasattr(self, "_poll"):
             self.root.after_cancel(self._poll)
         self._poll = self.root.after(POLL_MS, self.refresh)
-
-    def show_all(self):
-        """Deck click: bring every card above the open windows, and refresh."""
-        for c in self.cards.values():
-            c.win.lift()
-        self.deck.win.lift()
-        self.refresh()
-
-    def tidy(self):
-        self.cfg["pos"] = {}
-        for c in self.cards.values():
-            c.destroy()
-        self.cards = {}
-        save_cfg(self.cfg)
-        self.render()
 
     def menu(self, e):
         m = tk.Menu(self.root, tearoff=0)
@@ -581,7 +657,8 @@ class App:
             m.add_command(label="⚠ " + self.store.error, state="disabled")
             m.add_separator()
         m.add_command(label="تحديث الآن", command=self.refresh)
-        m.add_command(label="ترتيب الأوراق", command=self.tidy)
+        m.add_command(label="لمّ الأوراق" if self.spread else "فرد الأوراق", command=self.toggle)
+        m.add_command(label="رجّع الكومة لمكانها", command=lambda: (self.cfg.pop("deck", None), self.deck.move_to(*self.deck_pos()), self.layout()))
         m.add_command(label=("✓ " if startup_on() else "") + "تشغيل مع الويندوز", command=toggle_startup)
         m.add_command(label="تغيير التوكن", command=self.change_token)
         m.add_separator()
@@ -640,10 +717,24 @@ if __name__ == "__main__":
         load_cfg = lambda: {"token": "demo", "owner": "demo", "repo": "demo", "cache": demo, "pos": {}}
         save_cfg = lambda cfg: None
         app = App()
-        app.root.after(3500, lambda: app.complete(app.cards["t:a"]))
-        app.root.after(3500 + 60, lambda: print("done flag:", app.store.data["tasks"]["a"].get("done"),
-                                               "day:", app.store.data["tasks"]["a"].get("day"), flush=True))
-        app.root.after(9000, app.root.destroy)
+        app.root.after(1500, lambda: print("pile:", {k: (c.win.winfo_x(), c.win.winfo_y()) for k, c in app.cards.items()}, flush=True))
+        app.root.after(2000, app.toggle)
+        app.root.after(3000, lambda: print("spread:", app.spread, {k: (c.win.winfo_x(), c.win.winfo_y()) for k, c in app.cards.items()}, flush=True))
+        app.root.after(3200, lambda: app.card_click(app.cards["t:a"]))
+        app.root.after(3300, lambda: print("done flag:", app.store.data["tasks"]["a"].get("done"), "left:", sorted(app.cards), flush=True))
+        app.root.after(3600, app.gather)
+        app.root.after(4600, lambda: print("gathered:", app.spread, {k: (c.win.winfo_x(), c.win.winfo_y()) for k, c in app.cards.items()}, flush=True))
+        app.root.after(5000, app.root.destroy)
         app.root.mainloop()
         sys.exit(0)
-    App().root.mainloop()
+    # pythonw has no console: keep any crash in %APPDATA%\mahami-cards\error.log
+    import traceback
+    os.makedirs(APP_DIR, exist_ok=True)
+    try:
+        App().root.mainloop()
+    except SystemExit:
+        raise
+    except BaseException:
+        with open(os.path.join(APP_DIR, "error.log"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + traceback.format_exc() + "\n")
+        raise
