@@ -1,5 +1,5 @@
 // Offline cache: the app works with no internet after the first visit.
-const CACHE = "mahami-v1";
+const CACHE = "mahami-v2";
 const FILES = ["./", "index.html", "manifest.webmanifest",
   "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png"];
 
