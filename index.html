@@ -51,8 +51,15 @@ header.top .sub{color:var(--muted);font-size:.9rem}
 .bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin-top:6px}
 .bar>i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
 /* layout */
-.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;align-items:start}
-.grid .wide{grid-column:1/-1}
+.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;align-items:start;
+  grid-template-areas:"inbox goals" "tasks goals" "stats stats"}
+[data-view=inbox]{grid-area:inbox}[data-view=tasks]{grid-area:tasks}[data-view=goals]{grid-area:goals}[data-view=stats]{grid-area:stats}
+.timein{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:4px 6px;font-size:.85rem}
+.tag.at{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+.tag.inb{background:#ede9fe;color:#5b21b6}
+@media (prefers-color-scheme:dark){.tag.inb{background:#2e1f4d;color:#c4b5fd}}
+.note{color:var(--muted);font-size:.85rem;margin:-4px 0 10px}
+.donewhen{font-size:.75rem;color:var(--muted);white-space:nowrap}
 .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);border:1px solid var(--line);padding:16px}
 .card h2{font-size:1.1rem;margin:0}
 .card h3{font-size:.95rem;margin:16px 0 8px;color:var(--muted);font-weight:600}
@@ -162,7 +169,8 @@ code{background:var(--bg);border-radius:4px;padding:0 4px;direction:ltr;unicode-
   padding:8px 16px;border-radius:10px;opacity:0;transition:opacity .25s;pointer-events:none;font-size:.9rem;z-index:9}
 .toast.show{opacity:1}
 @media (max-width:820px){
-  .grid{grid-template-columns:1fr}
+  .grid{grid-template-columns:1fr;grid-template-areas:none}
+  .grid>section{grid-area:auto}
   .stats{grid-template-columns:repeat(2,1fr)}
   .wrap{padding:12px}
   section[data-view]{display:none}
@@ -193,7 +201,21 @@ code{background:var(--bg);border-radius:4px;padding:0 4px;direction:ltr;unicode-
   <div class="stats" id="stats"></div>
 
   <div class="grid">
-    <section class="card active" data-view="tasks">
+    <section class="card active" data-view="inbox">
+      <div class="head"><h2>📝 قائمتي</h2><span class="small" id="inboxCount"></span></div>
+      <p class="note">اكتب أي حاجة محتاج تعملها من غير تاريخ. لما تخلّصها بتتسجل لوحدها في اليوم اللي خلّصتها فيه.</p>
+      <form class="add" id="inboxForm" autocomplete="off">
+        <input type="text" id="inboxIn" placeholder="محتاج أعمل…" maxlength="300" required>
+        <select id="inboxPr" aria-label="الأولوية">
+          <option value="mid">متوسطة</option><option value="high">عالية</option><option value="low">منخفضة</option>
+        </select>
+        <button class="primary">إضافة</button>
+      </form>
+      <ul class="list" id="inbox"></ul>
+      <details><summary>آخر ما خلّصته من القائمة</summary><ul class="list" id="inboxDone"></ul></details>
+    </section>
+
+    <section class="card" data-view="tasks">
       <div class="head">
         <h2>المهام اليومية</h2>
         <div class="nav">
@@ -212,6 +234,7 @@ code{background:var(--bg);border-radius:4px;padding:0 4px;direction:ltr;unicode-
         </select>
         <button class="primary">إضافة</button>
         <label class="inline"><input type="checkbox" id="taskRep"> مهمة متكررة</label>
+        <label class="inline">⏰ <input type="time" id="taskAt" aria-label="وقت التذكير (اختياري)" class="timein"></label>
         <div class="wdays" id="wdays" hidden></div>
       </form>
       <ul class="list" id="tasks"></ul>
@@ -240,7 +263,7 @@ code{background:var(--bg);border-radius:4px;padding:0 4px;direction:ltr;unicode-
       <div id="goals"></div>
     </section>
 
-    <section class="card wide" data-view="stats">
+    <section class="card" data-view="stats">
       <div class="head"><h2>الإحصائيات</h2></div>
       <div class="kpis" id="kpis"></div>
       <h3>نسبة إنجاز المهام يومياً — آخر ١٤ يوم</h3>
@@ -253,7 +276,8 @@ code{background:var(--bg);border-radius:4px;padding:0 4px;direction:ltr;unicode-
 </main>
 
 <nav class="bottom">
-  <button data-go="tasks" class="on"><span class="ic">☑</span>المهام</button>
+  <button data-go="inbox" class="on"><span class="ic">📝</span>قائمتي</button>
+  <button data-go="tasks"><span class="ic">☑</span>اليوم</button>
   <button data-go="goals"><span class="ic">◎</span>الأهداف</button>
   <button data-go="stats"><span class="ic">📊</span>الإحصائيات</button>
 </nav>
@@ -263,6 +287,9 @@ code{background:var(--bg);border-radius:4px;padding:0 4px;direction:ltr;unicode-
 
   <h4>☁ المزامنة التلقائية بين الأجهزة</h4>
   <div id="syncBox"></div>
+
+  <h4>🔔 التذكيرات بالإشعارات</h4>
+  <div id="remBox"></div>
 
   <h4>النسخ الاحتياطي</h4>
   <div class="row">
@@ -288,7 +315,11 @@ code{background:var(--bg);border-radius:4px;padding:0 4px;direction:ltr;unicode-
 const KEY = "mahami.v2", OLD = "mahami.v1", SKEY = "mahami.sync";
 const now = () => Date.now();
 const uid = () => now().toString(36) + Math.random().toString(36).slice(2, 8);
-const blank = () => ({ v: 2, tasks: {}, recurring: {}, goals: {} });
+// tasks with day:null are the undated list ("قائمتي"); ticking one gives it today's date.
+// subs: one Web Push subscription per device. prefs: digest time + time zone (whole object, newest wins).
+const blank = () => ({ v: 2, tasks: {}, recurring: {}, goals: {}, subs: {}, prefs: { u: 0 } });
+const VAPID_PUB = "BMRfXs-VXP5oKLCt4sad5YrEfcWqBf0_he1S37bZXJIce1FTCLeon-bWFdYRca1xtA2WTpCyNBWvvPWfYPRn7b4";
+const DEVICE = localStorage.getItem("mahami.device") || (() => { const d = "dev" + Math.random().toString(36).slice(2, 10); localStorage.setItem("mahami.device", d); return d; })();
 
 function migrate(o) {
   const S = blank(), t = now();
@@ -336,7 +367,9 @@ function merge(A, B) {
     tasks: mergeMap(A.tasks, B.tasks, lww),
     recurring: mergeMap(A.recurring, B.recurring, (x, y) =>
       ({ ...lww(x, y), doneOn: mergeMap(x.doneOn, y.doneOn, lwwPair), skip: mergeMap(x.skip, y.skip, lwwPair) })),
-    goals: mergeMap(A.goals, B.goals, (x, y) => ({ ...lww(x, y), steps: mergeMap(x.steps, y.steps, lww) }))
+    goals: mergeMap(A.goals, B.goals, (x, y) => ({ ...lww(x, y), steps: mergeMap(x.steps, y.steps, lww) })),
+    subs: mergeMap(A.subs, B.subs, lww),
+    prefs: lww(A.prefs || { u: 0 }, B.prefs || { u: 0 })
   };
 }
 // Stable JSON (sorted keys) so "same data" always compares equal.
@@ -346,8 +379,8 @@ const canon = o => JSON.stringify(o, (k, v) => v && typeof v === "object" && !Ar
 // Tombstones older than 120 days are dropped.
 function prune(D) {
   const lim = now() - 120 * 864e5;
-  for (const col of ["tasks", "recurring", "goals"])
-    for (const [k, r] of Object.entries(D[col])) if (r.del && r.u < lim) delete D[col][k];
+  for (const col of ["tasks", "recurring", "goals", "subs"])
+    for (const [k, r] of Object.entries(D[col] || {})) if (r.del && r.u < lim) delete D[col][k];
   for (const g of Object.values(D.goals))
     for (const [k, s] of Object.entries(g.steps || {})) if (s.del && s.u < lim) delete g.steps[k];
   return D;
@@ -399,7 +432,7 @@ const ORDER = { high: 0, mid: 1, low: 2 };
 function dayTasks(day) {
   const own = live(S.tasks).filter(t => t.day === day).map(t => ({ ...t, rec: false }));
   const rec = live(S.recurring).filter(r => scheduled(r, day))
-    .map(r => ({ id: r.id, title: r.title, pr: r.pr, rec: true, days: r.days, done: recDone(r, day), c: r.c || 0 }));
+    .map(r => ({ id: r.id, title: r.title, pr: r.pr, at: r.at, rec: true, days: r.days, done: recDone(r, day), c: r.c || 0 }));
   return [...rec, ...own].sort((a, b) => (a.done - b.done) || (ORDER[a.pr] - ORDER[b.pr]) || ((a.c || 0) - (b.c || 0)));
 }
 function dayStat(day) { const t = dayTasks(day); return { n: t.length, d: t.filter(x => x.done).length }; }
@@ -414,7 +447,10 @@ function streak(r) {
   return s;
 }
 const overdue = () => { const t = todayStr(), lim = ymd(addDays(new Date(), -30));
-  return live(S.tasks).filter(x => !x.done && x.day < t && x.day >= lim); };
+  return live(S.tasks).filter(x => x.day && !x.done && x.day < t && x.day >= lim); };
+const inboxOpen = () => live(S.tasks).filter(x => !x.day && !x.done)
+  .sort((a, b) => (ORDER[a.pr] - ORDER[b.pr]) || ((a.c || 0) - (b.c || 0)));
+const inboxDone = () => live(S.tasks).filter(x => x.inbox && x.done).sort((a, b) => (b.doneAt || b.u) - (a.doneAt || a.u)).slice(0, 15);
 
 /* =================== goals =================== */
 const steps = g => live(g.steps).sort((a, b) => (a.o || 0) - (b.o || 0));
@@ -464,8 +500,11 @@ function renderTasks() {
     <li class="task${t.done ? " done" : ""}">
       <input type="checkbox" class="chk" ${t.done ? "checked" : ""} data-tg="${t.id}" data-rec="${t.rec ? 1 : ""}" aria-label="تم">
       <span class="ttl">${esc(t.title)}</span>
+      ${t.at ? `<span class="tag at">⏰ ${esc(t.at)}</span>` : ""}
       ${t.rec ? `<span class="tag rep">${esc(repLabel(t.days))}</span>` : ""}
+      ${t.inbox ? `<span class="tag inb">من القائمة</span>` : ""}
       <span class="tag p-${t.pr}">${PR[t.pr] || ""}</span>
+      <button class="edit" data-tat="${t.id}" data-rec="${t.rec ? 1 : ""}" aria-label="وقت التذكير">⏰</button>
       <button class="edit" data-ted="${t.id}" data-rec="${t.rec ? 1 : ""}" aria-label="تعديل">✎</button>
       <button class="del" data-del="${t.id}" data-rec="${t.rec ? 1 : ""}" aria-label="حذف">✕</button>
     </li>`).join("") : `<li class="empty">لا توجد مهام لهذا اليوم — أضف أول مهمة ✍️</li>`;
@@ -530,7 +569,38 @@ function renderInsights() {
   }).join("") : `<div class="empty">أضف مهمة متكررة (مثل رياضة أو قراءة) لتتابع سلسلة أيامك هنا</div>`;
 }
 
-function render() { renderStats(); renderTasks(); renderGoals(); renderInsights(); }
+function renderInbox() {
+  const open = inboxOpen(), done = inboxDone();
+  $("inboxCount").textContent = open.length ? `${num(open.length)} مفتوحة` : "";
+  $("inbox").innerHTML = open.length ? open.map(t => `
+    <li class="task">
+      <input type="checkbox" class="chk" data-ib="${t.id}" aria-label="خلصت">
+      <span class="ttl">${esc(t.title)}</span>
+      <span class="tag p-${t.pr}">${PR[t.pr] || ""}</span>
+      <button class="edit" data-ibday="${t.id}" aria-label="حطها في مهام النهارده" title="حطها في مهام النهارده">📅</button>
+      <button class="edit" data-ibed="${t.id}" aria-label="تعديل">✎</button>
+      <button class="del" data-ibdel="${t.id}" aria-label="حذف">✕</button>
+    </li>`).join("") : `<li class="empty">قائمتك فاضية — اكتب أي حاجة في دماغك ✍️</li>`;
+  $("inboxDone").innerHTML = done.length ? done.map(t => `
+    <li class="task done">
+      <input type="checkbox" class="chk" checked data-ibundo="${t.id}" aria-label="لسه ما خلصتش">
+      <span class="ttl">${esc(t.title)}</span>
+      <span class="donewhen">${esc(fmt(parse(t.day), { weekday: "short", day: "numeric", month: "short" }))}</span>
+    </li>`).join("") : `<li class="empty">لسه ما خلّصتش حاجة من القائمة</li>`;
+}
+
+function render() { renderStats(); renderInbox(); renderTasks(); renderGoals(); renderInsights(); }
+
+// "14:30" / "2:30" / "" (remove) / undefined (cancelled)
+function askTime(cur) {
+  const v = prompt("وقت التذكير بنظام ٢٤ ساعة (مثلاً 14:30). امسحه وسيبه فاضي لإلغاء التذكير:", cur || "");
+  if (v === null) return undefined;
+  const s = v.trim().replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[.,٫]/g, ":");
+  if (!s) return "";
+  const m = s.match(/^(\d{1,2}):?(\d{2})$/);
+  if (!m || +m[1] > 23 || +m[2] > 59) { alert("اكتب الوقت كده: 14:30"); return undefined; }
+  return pad(+m[1]) + ":" + m[2];
+}
 
 /* chart tooltip */
 function showTip(col) {
@@ -562,17 +632,29 @@ $("wdays").addEventListener("click", e => { const b = e.target.closest("[data-wd
 $("taskForm").addEventListener("submit", e => {
   e.preventDefault();
   const title = $("taskIn").value.trim(); if (!title) return;
-  const pr = $("taskPr").value, id = uid(), t = now();
+  const pr = $("taskPr").value, id = uid(), t = now(), at = $("taskAt").value;
   if ($("taskRep").checked) S.recurring[id] = { id, title, pr, from: selDay, days: wd.size === 7 ? [] : [...wd], doneOn: {}, skip: {}, c: t, u: t };
   else S.tasks[id] = { id, day: selDay, title, pr, done: false, c: t, u: t };
-  $("taskIn").value = ""; $("taskRep").checked = false; $("wdays").hidden = true; WEEK_ORDER.forEach(d => wd.add(d));
+  if (at) (S.recurring[id] || S.tasks[id]).at = at;
+  if (at && !S.subs[DEVICE]) toast("فعّل الإشعارات من ⚙︎ عشان يوصلك التذكير");
+  $("taskIn").value = ""; $("taskAt").value = ""; $("taskRep").checked = false; $("wdays").hidden = true; WEEK_ORDER.forEach(d => wd.add(d));
   save(); $("taskIn").focus();
 });
 $("tasks").addEventListener("click", e => {
   const t = e.target, rec = !!t.dataset.rec, day = selDay;
   if (t.dataset.tg) {
     if (rec) { const r = S.recurring[t.dataset.tg]; r.doneOn = r.doneOn || {}; r.doneOn[day] = [recDone(r, day) ? 0 : 1, now()]; }
-    else { const x = S.tasks[t.dataset.tg]; x.done = !x.done; x.u = now(); }
+    else {
+      const x = S.tasks[t.dataset.tg]; x.done = !x.done; x.u = now();
+      if (x.done) x.doneAt = now();
+      else if (x.inbox) { x.day = null; delete x.doneAt; toast("رجعت لقائمتك"); }  // un-ticking a list item sends it back
+    }
+  } else if (t.dataset.tat) {
+    const x = rec ? S.recurring[t.dataset.tat] : S.tasks[t.dataset.tat];
+    const v = askTime(x.at); if (v === undefined) return;
+    if (v) x.at = v; else delete x.at;
+    x.u = now();
+    if (v && !S.subs[DEVICE]) toast("فعّل الإشعارات من ⚙︎ عشان يوصلك التذكير");
   } else if (t.dataset.ted) {
     const x = rec ? S.recurring[t.dataset.ted] : S.tasks[t.dataset.ted];
     const v = prompt("تعديل المهمة:", x.title); if (v === null || !v.trim()) return;
@@ -588,6 +670,26 @@ $("tasks").addEventListener("click", e => {
   } else return;
   save();
 });
+$("inboxForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const title = $("inboxIn").value.trim(); if (!title) return;
+  const id = uid(), t = now();
+  S.tasks[id] = { id, day: null, inbox: 1, title: title.slice(0, 300), pr: $("inboxPr").value, done: false, c: t, u: t };
+  $("inboxIn").value = ""; save(); $("inboxIn").focus();
+});
+const inboxClick = e => {
+  const t = e.target, d = t.dataset, x = S.tasks[d.ib || d.ibday || d.ibed || d.ibdel || d.ibundo];
+  if (!x) return;
+  if (d.ib) { x.done = true; x.day = todayStr(); x.doneAt = now(); toast("اتسجلت في إنجاز النهارده ✓"); }
+  else if (d.ibday) { x.day = todayStr(); toast("اتحطت في مهام النهارده"); }
+  else if (d.ibed) { const v = prompt("تعديل:", x.title); if (v === null || !v.trim()) return; x.title = v.trim().slice(0, 300); }
+  else if (d.ibdel) { if (!confirm("حذف من القائمة؟")) return; x.del = 1; }
+  else if (d.ibundo) { x.done = false; x.day = null; delete x.doneAt; }
+  x.u = now(); save();
+};
+$("inbox").addEventListener("click", inboxClick);
+$("inboxDone").addEventListener("click", inboxClick);
+
 $("overdue").addEventListener("click", e => {
   if (e.target.id !== "carryTasks") return;
   const t = todayStr(); overdue().forEach(x => { x.day = t; x.u = now(); }); save(); toast("تم ترحيل المهام لليوم");
@@ -723,6 +825,7 @@ function setSync(st, err) {
   if ($("menu").open) renderSyncBox();
 }
 function renderSyncBox() {
+  renderRemBox();
   const box = $("syncBox");
   if (SY) {
     box.innerHTML = `<p class="small">متصل بالمستودع الخاص <code>${esc(SY.owner)}/${esc(SY.repo)}</code>.
@@ -771,6 +874,74 @@ $("syncBox").addEventListener("click", async e => {
 });
 $("syncPill").onclick = () => { renderSyncBox(); $("menu").showModal(); };
 
+/* =================== reminders (Web Push) ===================
+   This device subscribes with the site's VAPID public key; the subscription
+   is stored in the synced data. A GitHub Action reads the data every 5
+   minutes and sends what is due (see .github/scripts/remind.py). */
+const pushOK = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const b64uBytes = s => { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+const deviceName = () => /iPhone|iPad/.test(navigator.userAgent) ? "آيفون" : /Android/.test(navigator.userAgent) ? "أندرويد" : "كمبيوتر";
+const tzName = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Africa/Cairo"; } catch { return "Africa/Cairo"; } };
+function setPrefs(p) { S.prefs = { ...(S.prefs || {}), ...p, tz: tzName(), u: now() }; }
+
+function renderRemBox() {
+  const box = $("remBox"), mine = S.subs && S.subs[DEVICE] && !S.subs[DEVICE].del;
+  const devs = live(S.subs).map(s => s.name).join("، ");
+  const digest = (S.prefs && S.prefs.digest) || "";
+  let html = "";
+  if (!pushOK()) {
+    html = `<p class="small">المتصفح ده مش بيدعم الإشعارات. على الآيفون لازم تثبّت التطبيق على الشاشة الرئيسية الأول (iOS 16.4 أو أحدث) وتفتحه من أيقونته.</p>`;
+  } else if (!SY) {
+    html = `<p class="small">التذكيرات بتشتغل عن طريق المزامنة، ففعّل المزامنة الأول من فوق.</p>`;
+  } else if (mine && Notification.permission === "granted") {
+    html = `<p class="small" style="color:var(--ok)">✓ الإشعارات مفعّلة على الجهاز ده.</p>
+      <div class="row"><button id="pushTest">🔔 إشعار تجريبي على الجهاز ده</button><button id="pushOff">إيقاف الإشعارات على الجهاز ده</button></div>`;
+  } else {
+    html = `<div class="row"><button id="pushOn">🔔 تفعيل الإشعارات على الجهاز ده</button></div>`;
+  }
+  html += `<label class="inline" style="margin-top:8px">☀️ ملخص المهام كل يوم الساعة
+      <input type="time" id="digestIn" class="timein" value="${esc(digest)}"></label>
+    <p class="small">حط وقت لأي مهمة من زرار ⏰ وهيوصلك إشعار. التذكير بيوصل غالباً خلال ٥–١٥ دقيقة من وقته، لأن GitHub بيشغّل الإرسال كل ٥ دقايق تقريباً.
+    ${devs ? `<br>الأجهزة اللي بيوصلها: ${esc(devs)}` : ""}</p>`;
+  box.innerHTML = html;
+}
+async function pushOn() {
+  if (Notification.permission === "denied") { alert("الإشعارات مقفولة للموقع ده من إعدادات المتصفح. افتحها من إعدادات الموقع وجرّب تاني."); return; }
+  if (await Notification.requestPermission() !== "granted") { toast("ما اتسمحش بالإشعارات"); return; }
+  const reg = await navigator.serviceWorker.ready;
+  const sub = (await reg.pushManager.getSubscription()) ||
+    await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(VAPID_PUB) });
+  S.subs[DEVICE] = { id: DEVICE, name: deviceName(), sub: sub.toJSON(), u: now() };
+  setPrefs({}); save(); renderRemBox(); toast("تم تفعيل الإشعارات ✓");
+}
+async function pushOff() {
+  const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+  if (sub) await sub.unsubscribe().catch(() => {});
+  if (S.subs[DEVICE]) { S.subs[DEVICE] = { id: DEVICE, del: 1, u: now() }; save(); }
+  renderRemBox();
+}
+// The browser can renew a subscription on its own: keep the stored copy current.
+async function refreshSub() {
+  if (!pushOK() || !S.subs[DEVICE] || S.subs[DEVICE].del || Notification.permission !== "granted") return;
+  const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+  if (!sub) { S.subs[DEVICE] = { id: DEVICE, del: 1, u: now() }; save(); return; }
+  if (sub.endpoint !== S.subs[DEVICE].sub.endpoint) { S.subs[DEVICE] = { ...S.subs[DEVICE], sub: sub.toJSON(), u: now() }; save(); }
+}
+$("remBox").addEventListener("click", async e => {
+  try {
+    if (e.target.id === "pushOn") await pushOn();
+    else if (e.target.id === "pushOff") await pushOff();
+    else if (e.target.id === "pushTest") {
+      const reg = await navigator.serviceWorker.ready;
+      reg.showNotification("⏰ إشعار تجريبي", { body: "الإشعارات شغالة على الجهاز ده", icon: "icons/icon-192.png", badge: "icons/icon-192.png", lang: "ar", dir: "rtl" });
+    }
+  } catch (err) { alert("تعذّر تفعيل الإشعارات: " + (err && err.message || err)); }
+});
+$("remBox").addEventListener("change", e => {
+  if (e.target.id !== "digestIn") return;
+  setPrefs({ digest: e.target.value || "" }); save(); toast(e.target.value ? "تم ضبط الملخص اليومي" : "اتلغى الملخص اليومي");
+});
+
 /* =================== menu, backup =================== */
 const toast = m => { const t = $("toast"); t.textContent = m; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 2200); };
 $("menuBtn").onclick = () => { renderSyncBox(); $("menu").showModal(); };
@@ -815,7 +986,7 @@ setInterval(() => { if (!document.hidden && SY) onReturn(); }, 45000);
 // another tab of the app on this device changed the data
 addEventListener("storage", e => { if (e.key === KEY && e.newValue) { S = normalize(JSON.parse(e.newValue)); render(); } });
 
-persist(); render(); setSync(syncState); sync();
+persist(); render(); setSync(syncState); sync(); refreshSub().catch(() => {});
 </script>
 </body>
 </html>
