@@ -179,6 +179,8 @@ class Store:
                 return r.status, json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             return e.code, {}
+        except (urllib.error.URLError, OSError, ValueError):
+            return 0, {}          # no network (e.g. right after Windows starts): try again next round
 
     def note_token_exp(self):
         """Keep the sync token's expiry in the shared data, so the reminders can warn before it runs out."""
@@ -200,7 +202,7 @@ class Store:
                 elif st == 200:
                     remote, sha = json.loads(base64.b64decode(j["content"]).decode("utf-8")), j["sha"]
                 else:
-                    self.error = {401: "التوكن غير صالح أو انتهت صلاحيته",
+                    self.error = {0: "مفيش اتصال بالإنترنت", 401: "التوكن غير صالح أو انتهت صلاحيته",
                                   403: "التوكن لا يملك صلاحية Contents على المستودع"}.get(st, f"خطأ من GitHub ({st})")
                     return False
                 merged = merge(self.data, remote) if remote else self.data
@@ -649,8 +651,14 @@ class App:
         self.busy = True
 
         def work():
-            self.store.sync()
-            self.root.after(0, self.after_sync)
+            try:
+                self.store.sync()
+            except Exception as e:            # never leave "busy" stuck: the next round must run
+                self.store.error = "خطأ في المزامنة"
+                with open(os.path.join(APP_DIR, "error.log"), "a", encoding="utf-8") as f:
+                    f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + repr(e) + "\n")
+            finally:
+                self.root.after(0, self.after_sync)
         threading.Thread(target=work, daemon=True).start()
 
     def after_sync(self):
